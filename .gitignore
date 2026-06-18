@@ -1,0 +1,22 @@
+# Environment variables (contains sensitive API keys)
+.env
+.env*.local
+
+# Python files
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+
+# Node/Vite specific (if any built packages exist at root, though they are inside project/)
+node_modules/
+dist/
+.eslintcache
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
