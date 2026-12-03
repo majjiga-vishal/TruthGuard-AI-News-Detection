@@ -1,27 +1,23 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Search, Shield, AlertTriangle, CheckCircle, XCircle,
   Loader2, BrainCircuit, ExternalLink, Globe
 } from "lucide-react";
-interface Source {
-  url: string;
-  title: string;
-  snippet: string;
-}
+import { checkNews, Source, VerifyResult } from "../api";
 
 export default function SearchSection() {
   const [searchInput, setSearchInput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [prediction, setPrediction] = useState(null);
+  const [prediction, setPrediction] = useState<VerifyResult["prediction"] | null>(null);
   const [error, setError] = useState("");
   const [scrapedText, setScrapedText] = useState("");
   const [reasoning, setReasoning] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
-  const [confidence, setConfidence] = useState("");
+  const [confidence, setConfidence] = useState<VerifyResult["confidence"] | "">("");
   const [searchQuery, setSearchQuery] = useState("");
 
   const handleAnalyze = async () => {
-    if (!searchInput.trim()) return;
+    if (!searchInput.trim() || isAnalyzing) return;
 
     setIsAnalyzing(true);
     setPrediction(null);
@@ -33,18 +29,12 @@ export default function SearchSection() {
     setSearchQuery("");
 
     try {
-      const res = await fetch("http://127.0.0.1:8000/predict", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: searchInput }),
-      });
+      const data = await checkNews(searchInput);
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => null);
-        throw new Error(errorData?.detail || `API error: ${res.status}`);
+      if (data.prediction === "Error") {
+        setError(data.reasoning || "Unable to classify this article.");
+        return;
       }
-
-      const data = await res.json();
 
       setPrediction(data.prediction);
       if (data.scraped_text) setScrapedText(data.scraped_text);
@@ -85,7 +75,12 @@ export default function SearchSection() {
           <textarea
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Enter news article URL or paste the article text here..."
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                handleAnalyze();
+              }
+            }}
+            placeholder="Enter news article URL or paste the article text here... (Ctrl+Enter to verify)"
             rows={4}
             className="w-full px-6 py-4 bg-black/60 border border-red-500/40 rounded-xl text-white placeholder-red-200/60 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent resize-none text-lg"
           />

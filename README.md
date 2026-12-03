@@ -19,6 +19,19 @@ TruthGuard is a fullstack web application designed to defend truth in the digita
 
 ---
 
+## 📸 Screenshots
+
+### Homepage
+![TruthGuard Homepage](screenshots/homepage.png)
+
+### Verification Input
+![TruthGuard Verification Input](screenshots/verify-input.png)
+
+### Fake News Detection Verdict
+![TruthGuard Fake News Verdict](screenshots/fake-detection.png)
+
+---
+
 ## 🛠️ Architecture & Tech Stack
 
 ```mermaid
@@ -52,11 +65,14 @@ graph TD
 ```text
 TruthGuard/
 ├── app.py                  # FastAPI Backend Application
+├── requirements.txt        # Python Dependencies
+├── .env.example            # Sample Environment Variables
+├── screenshots/            # Application UI Screenshots
 ├── project/                # React Frontend Directory
 │   ├── src/                # Frontend Source Code
 │   │   ├── components/     # UI Components (AnimatedBackground, SearchSection, etc.)
 │   │   ├── App.tsx         # Main Frontend Application
-│   │   ├── api.js          # Backend API Integration Client
+│   │   ├── api.ts          # Typed Backend API Client
 │   │   └── index.css       # Tailwind & Core Styles
 │   ├── package.json        # Frontend Dependencies
 │   └── vite.config.ts      # Vite Configuration
@@ -75,13 +91,13 @@ TruthGuard/
 
 ### 1. Backend Setup
 1. Clone this repository to your local machine.
-2. In the root directory, create a `.env` file containing your Groq API Key:
+2. In the root directory, copy `.env.example` to `.env` and add your Groq API Key:
    ```env
    GROQ_API_KEY=your_groq_api_key_here
    ```
 3. Install the required Python dependencies:
    ```bash
-   pip install fastapi uvicorn requests beautifulsoup4 pydantic python-dotenv groq duckduckgo-search
+   pip install -r requirements.txt
    ```
 4. Run the FastAPI development server:
    ```bash

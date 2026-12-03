@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Shield, ArrowDown } from 'lucide-react';
 import AnimatedBackground from './components/AnimatedBackground';
 import SearchSection from './components/SearchSection';
@@ -123,7 +123,7 @@ function App() {
           </div>
           <p className="text-red-300 mb-6">Defending truth in the digital age</p>
           <p className="text-red-400 text-sm">
-            © 2024 TruthGuard. Advanced AI-powered fraud news detection technology.
+            © 2026 TruthGuard. Advanced AI-powered fraud news detection technology.
           </p>
         </div>
       </footer>

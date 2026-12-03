@@ -1,32 +1,35 @@
 # app.py - Enhanced with DuckDuckGo web search for source verification
 
+import json
 import os
 import re
 import requests
-import json
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-from groq import Groq
-from duckduckgo_search import DDGS
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from groq import AuthenticationError, Groq
+from pydantic import BaseModel
+
+try:
+    from ddgs import DDGS
+except ImportError:
+    from duckduckgo_search import DDGS
 
 # --- CONFIGURATION ---
 load_dotenv()
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-if not GROQ_API_KEY:
-    raise RuntimeError("GROQ_API_KEY environment variable is not set.")
-
-client = Groq(api_key=GROQ_API_KEY)
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 # --- INITIALIZE APP & CORS ---
-app = FastAPI()
+app = FastAPI(title="TruthGuard API", version="1.1.0")
 
+default_origins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 origins = [
-    "http://localhost:5173",
-    "http://localhost:3000",
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", default_origins).split(",")
+    if o.strip()
 ]
 
 app.add_middleware(
@@ -45,15 +48,24 @@ def get_text_from_url(url: str) -> str | None:
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/91.0.4472.124 Safari/537.36"
+                "Chrome/124.0.0.0 Safari/537.36"
             )
         }
         response = requests.get(url, headers=headers, timeout=10)
         response.raise_for_status()
         soup = BeautifulSoup(response.content, "html.parser")
-        paragraphs = soup.find_all("p")
-        article_text = " ".join([p.get_text() for p in paragraphs]).strip()
-        return article_text if article_text else None
+
+        container = soup.find("article") or soup.find("main") or soup
+        paragraphs = container.find_all("p")
+        if not paragraphs and container is not soup:
+            paragraphs = soup.find_all("p")
+
+        body_text = " ".join(p.get_text(" ", strip=True) for p in paragraphs).strip()
+        heading = soup.find("h1")
+        heading_text = heading.get_text(" ", strip=True) if heading else ""
+
+        combined = f"{heading_text}. {body_text}".strip(". ").strip()
+        return combined if combined else None
     except Exception as e:
         print(f"Scraping error: {e}")
         return None
@@ -61,6 +73,10 @@ def get_text_from_url(url: str) -> str | None:
 
 # --- STEP 1: Extract a concise search query from the article ---
 def extract_search_query(article_text: str) -> str:
+    fallback_query = " ".join(article_text.split()[:10])
+    if not client:
+        return fallback_query
+
     try:
         response = client.chat.completions.create(
             model="llama-3.3-70b-versatile",
@@ -68,9 +84,10 @@ def extract_search_query(article_text: str) -> str:
                 {
                     "role": "system",
                     "content": (
-                        "You are a helpful assistant. Extract the single most important, "
-                        "verifiable factual claim from the given news text and return it as "
-                        "a short search engine query (max 10 words). "
+                        "You are a helpful assistant. Extract the primary named entities "
+                        "(organizations, people, places, events) and core factual claim from "
+                        "the given news text and return a focused search engine query (5-10 words). "
+                        "Always keep the key subject nouns together so the query is unambiguous. "
                         "Return ONLY the query string, nothing else."
                     ),
                 },
@@ -79,13 +96,11 @@ def extract_search_query(article_text: str) -> str:
             temperature=0.1,
             max_tokens=50,
         )
-        query = response.choices[0].message.content.strip().strip('"')
-        print(f"Search query: {query}")
-        return query
+        query = (response.choices[0].message.content or "").strip().strip('"')
+        return query or fallback_query
     except Exception as e:
         print(f"Query extraction error: {e}")
-        # Fallback: use first 10 words of article
-        return " ".join(article_text.split()[:10])
+        return fallback_query
 
 
 # --- STEP 2: Search DuckDuckGo for sources ---
@@ -93,7 +108,7 @@ def search_web(query: str, max_results: int = 5) -> list[dict]:
     try:
         with DDGS() as ddgs:
             results = list(ddgs.text(query, max_results=max_results))
-        sources = [
+        return [
             {
                 "title": r.get("title", ""),
                 "url": r.get("href", ""),
@@ -101,8 +116,6 @@ def search_web(query: str, max_results: int = 5) -> list[dict]:
             }
             for r in results
         ]
-        print(f"Found {len(sources)} sources")
-        return sources
     except Exception as e:
         print(f"DuckDuckGo search error: {e}")
         return []
@@ -128,15 +141,27 @@ def home():
     return {"message": "Fake News Detection API is running!", "provider": "Groq + DuckDuckGo"}
 
 
+@app.get("/health")
+def health():
+    return {
+        "status": "healthy" if client else "degraded",
+        "groq_configured": bool(client),
+    }
+
+
 @app.post("/predict")
 def predict(news: NewsItem):
-    input_content = news.text.strip()
+    if not client:
+        raise HTTPException(
+            status_code=503,
+            detail="GROQ_API_KEY is not configured on the server.",
+        )
 
+    input_content = news.text.strip()
     if not input_content:
         raise HTTPException(status_code=400, detail="Input text is empty.")
 
     # Resolve URL to text if needed
-    article_text_to_analyze = ""
     if input_content.startswith("http://") or input_content.startswith("https://"):
         scraped_text = get_text_from_url(input_content)
         if not scraped_text:
@@ -151,11 +176,15 @@ def predict(news: NewsItem):
     # --- STEP 1: Extract search query ---
     search_query = extract_search_query(article_text_to_analyze)
 
-    # --- STEP 2: Search DuckDuckGo ---
+    # --- STEP 2: Search DuckDuckGo (with fallback broader query if empty) ---
     sources = search_web(search_query, max_results=5)
+    if not sources:
+        fallback_query = " ".join(article_text_to_analyze.split()[:10])
+        if fallback_query and fallback_query != search_query:
+            sources = search_web(fallback_query, max_results=5)
+            if sources:
+                search_query = fallback_query
 
-    # Build a sources summary to feed into the AI
-    sources_context = ""
     if sources:
         sources_context = "\n\nWeb search results for cross-verification:\n"
         for i, s in enumerate(sources, 1):
@@ -171,13 +200,16 @@ def predict(news: NewsItem):
                 {
                     "role": "system",
                     "content": (
-                        "You are a professional fact-checker with access to real web search results. "
+                        "You are a professional fact-checker with access to web search results. "
                         "Analyze the news article and cross-check it against the provided web sources. "
+                        "If the web search results are empty or clearly off-topic (unrelated to the article's subject), "
+                        "do NOT treat missing or off-topic search results as evidence that the article is fake; "
+                        "evaluate the factual accuracy of the claims carefully and set confidence to Low if unverified. "
                         "Respond ONLY with a valid JSON object — no markdown, no code fences, no extra text. "
                         'The JSON must have exactly three keys: '
                         '"prediction" (either "Real" or "Fake"), '
-                        '"reasoning" (2-3 sentences explaining your verdict and how the sources support it), '
-                        '"confidence" (either "High", "Medium", or "Low" based on how many sources corroborate).'
+                        '"reasoning" (2-3 sentences explaining your verdict and how the sources support or fail to cover it), '
+                        '"confidence" (either "High", "Medium", or "Low").'
                     ),
                 },
                 {
@@ -191,9 +223,9 @@ Article:
 {sources_context}
 
 Cross-check the article's claims against the web sources above.
-- Does the article match what reputable sources are reporting?
-- Are the sources corroborating or contradicting the claims?
-- Is the tone and language consistent with legitimate journalism?
+- Does the article match established facts and reputable reporting?
+- Are the sources corroborating, contradicting, or unrelated/missing?
+- Is the tone and language consistent with legitimate journalism or misinformation?
 """,
                 },
             ],
@@ -228,10 +260,15 @@ Cross-check the article's claims against the web sources above.
             "confidence": confidence,
             "scraped_text": text_snippet,
             "reasoning": reasoning,
-            "sources": sources,          # List of {title, url, snippet}
-            "search_query": search_query, # So frontend can show what was searched
+            "sources": sources,
+            "search_query": search_query,
         }
 
+    except AuthenticationError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid GROQ_API_KEY. Please update your .env configuration.",
+        )
     except HTTPException:
         raise
     except json.JSONDecodeError as e:

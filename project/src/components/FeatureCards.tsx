@@ -1,4 +1,3 @@
-import React from 'react';
 import { Shield, Zap, Eye, Globe } from 'lucide-react';
 
 export default function FeatureCards() {
