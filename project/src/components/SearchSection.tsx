@@ -16,6 +16,17 @@ export default function SearchSection() {
   const [confidence, setConfidence] = useState<VerifyResult["confidence"] | "">("");
   const [searchQuery, setSearchQuery] = useState("");
 
+  const sampleClaims = [
+    {
+      label: "Real News Sample",
+      text: "NASA's James Webb Space Telescope launched on December 25, 2021, and has captured deep infrared images of galaxy cluster SMACS 0723 from Lagrange Point 2.",
+    },
+    {
+      label: "Misinformation Sample",
+      text: "Scientists have confirmed that drinking hot water with lemon every morning completely cures cancer within 30 days, and a secret WHO study was suppressed.",
+    },
+  ];
+
   const handleAnalyze = async () => {
     if (!searchInput.trim() || isAnalyzing) return;
 
@@ -87,10 +98,37 @@ export default function SearchSection() {
           <button
             onClick={handleAnalyze}
             disabled={!searchInput.trim() || isAnalyzing}
+            aria-label="Analyze news authenticity"
             className="absolute bottom-4 right-4 bg-gradient-to-r from-red-600 to-red-700 text-white p-3 rounded-lg hover:from-red-700 hover:to-red-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
           >
             {isAnalyzing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" />}
           </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mt-4">
+          <span className="text-xs text-red-200/70">Try an example:</span>
+          {sampleClaims.map((sample) => (
+            <button
+              key={sample.label}
+              type="button"
+              onClick={() => setSearchInput(sample.text)}
+              className="text-xs px-3 py-1.5 rounded-full bg-red-950/60 hover:bg-red-900/70 border border-red-500/30 text-red-100 transition-colors"
+            >
+              {sample.label}
+            </button>
+          ))}
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput("");
+                setPrediction(null);
+                setError("");
+              }}
+              className="text-xs px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/70 border border-white/10 text-red-200/80 ml-auto transition-colors"
+            >
+              Clear
+            </button>
+          )}
         </div>
       </div>
 
@@ -153,17 +191,17 @@ export default function SearchSection() {
           )}
 
           {/* Web Sources */}
-          {sources.length > 0 && (
-            <div className="pt-6 border-t border-white/10">
-              <div className="flex items-center space-x-2 mb-4">
-                <Globe className="w-5 h-5 text-white" />
-                <h4 className="font-semibold text-white">Sources Found on the Web:</h4>
-                {searchQuery && (
-                  <span className="text-xs text-red-300/60 ml-auto">
-                    Searched: "{searchQuery}"
-                  </span>
-                )}
-              </div>
+          <div className="pt-6 border-t border-white/10">
+            <div className="flex items-center space-x-2 mb-4">
+              <Globe className="w-5 h-5 text-white" />
+              <h4 className="font-semibold text-white">Sources Found on the Web:</h4>
+              {searchQuery && (
+                <span className="text-xs text-red-300/60 ml-auto">
+                  Searched: "{searchQuery}"
+                </span>
+              )}
+            </div>
+            {sources.length > 0 ? (
               <div className="space-y-3">
                 {sources.map((source, index) => (
                   <a
@@ -190,8 +228,12 @@ export default function SearchSection() {
                   </a>
                 ))}
               </div>
-            </div>
-          )}
+            ) : (
+              <p className="text-xs text-red-200/70 bg-black/30 p-3 rounded-lg">
+                No external web sources were returned for this query; verdict relies on AI claim evaluation.
+              </p>
+            )}
+          </div>
 
           {/* Analyzed Text Snippet */}
           {scrapedText && (
